@@ -685,9 +685,7 @@ class MediaMatcherAction(InterfaceAction):
                                     book_id, fmt.lower()
                                 )
                             if audio_path and os.path.exists(audio_path):
-                                cover_data = (
-                                    covers.get(book_id) if ("cover" in changes and book_id in covers) else None
-                                )
+                                cover_data = covers.get(book_id) if ("cover" in changes and book_id in covers) else None
                                 mutagen_writer.apply_changes_to_file(audio_path, changes, cover_bytes=cover_data)
 
                 done.append(book_id)
