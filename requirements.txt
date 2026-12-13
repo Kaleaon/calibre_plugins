@@ -519,9 +519,9 @@ fanficfare==4.63.0 \
     --hash=sha256:21338d88297303b09a64f00dab5982b0760902d91829629d66c162c98feba9ef \
     --hash=sha256:d417cfb08a96f7a4a763404fed03c7f6f9fec481c1bc96a55b498121b909df39
     # via -r requirements.in
-filelock==4.2.10 ; python_version >= "3.11" \
-    --hash=sha256:9479aaeb4db20b5a53e3da28493edd24720b66b8a0b84030aa56ccdf243d6857 \
-    --hash=sha256:fcc3c0cb8bfe7f4b3bb0e231c04b15dbad068cb3c2515f343d8fde4dce93bd5d
+filelock==4.5.3 ; python_version >= "3.11" \
+    --hash=sha256:06886998a31a109eba424856c325ba935bc3a3d4c78e902b64a0179780f33ea9 \
+    --hash=sha256:d61a1ef06e7eb38e07eff592fc365bbb57e1811fc3f916cd571518a1f2743f60
     # via
     #   -r requirements.in
     #   python-discovery
