@@ -370,13 +370,13 @@ def prepare_image(data, max_side=1000):
 
 def show_value(field, value):
     if field == "series":
-        if isinstance(value, (list, tuple)) and len(value) == 2:
+        if isinstance(value, list | tuple) and len(value) == 2:
             name, index = value
             return f"{name} #{index:g}" if name and index is not None else (name or "(none)")
         return value or "(none)"
     if field == "series_index":
         if value is not None:
-            if isinstance(value, (int, float)):
+            if isinstance(value, int | float):
                 return f"{value:g}"
             return str(value)
         return "(none)"
@@ -548,9 +548,7 @@ class MuseRecoveryDialog(_DialogBase):
         valid_models = list(engine.MODEL_COST_PER_1M.keys())
         self.model_combo.addItems(valid_models)
         current_model = (state.model_config.get("model") if state else "") or engine.DEFAULT_MODEL
-        default_selection = (
-            "muse"
-        )
+        default_selection = "muse"
         if default_selection in valid_models:
             self.model_combo.setCurrentText(default_selection)
         elif current_model in valid_models:
@@ -821,7 +819,7 @@ class MuseFixerAction(DialogAction):
                     elif field == "authors":
                         db.set_field("authors", {book_id: tuple(new)})
                     elif field == "series":
-                        if isinstance(new, (list, tuple)) and len(new) == 2:
+                        if isinstance(new, list | tuple) and len(new) == 2:
                             db.set_field("series", {book_id: new[0]})
                             db.set_field("series_index", {book_id: new[1] if new[1] is not None else 1.0})
                         else:
@@ -841,7 +839,7 @@ class MuseFixerAction(DialogAction):
                     if field == "series":
                         saved[field] = (
                             [old[0], old[1] if old[1] is not None else 1.0]
-                            if isinstance(old, (list, tuple)) and len(old) == 2
+                            if isinstance(old, list | tuple) and len(old) == 2
                             else old
                         )
                     elif field == "series_index":
@@ -875,7 +873,7 @@ class MuseFixerAction(DialogAction):
                     elif field == "authors":
                         db.set_field("authors", {book_id: tuple(old)})
                     elif field == "series":
-                        if isinstance(old, (list, tuple)) and len(old) == 2:
+                        if isinstance(old, list | tuple) and len(old) == 2:
                             db.set_field("series", {book_id: old[0] or None})
                             db.set_field("series_index", {book_id: old[1] if old[1] is not None else 1.0})
                         else:
@@ -967,7 +965,9 @@ class MuseFixerAction(DialogAction):
         model.setEditable(False)
         model.addItem("muse")
         model.setCurrentText("muse")
-        model.setToolTip(_("Muse (Meta AI) — there is no model to pick and no API key; batches go through the exchange folder"))
+        model.setToolTip(
+            _("Muse (Meta AI) — there is no model to pick and no API key; batches go through the exchange folder")
+        )
         row.addWidget(model, 1)
         models_btn = create_token_button(_("List models"), tool_tip=_("There is only Muse"))
         models_btn.setVisible(False)
@@ -1052,10 +1052,10 @@ class MuseFixerAction(DialogAction):
         row.addWidget(confidence)
         row.addWidget(QLabel(_("Batch size (books per batch):")))
         batch = QSpinBox()
-        batch.setRange(1, 50)
+        batch.setRange(1, 200)
         batch.setValue(int(prefs["batch_size"]))
         batch.setToolTip(
-            _("Number of books processed in each separate batch request (default 10). Each batch is saved separately.")
+            _("Number of books processed in each separate batch request (default 50). Each batch is saved separately.")
         )
         row.addWidget(batch)
         row.addWidget(QLabel(_("Seconds between requests:")))
@@ -1063,9 +1063,7 @@ class MuseFixerAction(DialogAction):
         interval.setRange(0, 120)
         interval.setValue(int(prefs["min_interval"]))
         interval.setToolTip(
-            _(
-                "Pause between batches, in seconds. Muse answers one batch at a time, so this is usually 0."
-            )
+            _("Pause between batches, in seconds. Muse answers one batch at a time, so this is usually 0.")
         )
         row.addWidget(interval)
         row.addStretch(1)
@@ -1200,7 +1198,10 @@ class MuseFixerAction(DialogAction):
             if configured:
                 return configured
             library_path = None
-            for obj in (getattr(self.gui, "current_db", None), getattr(getattr(self.gui, "current_db", None), "new_api", None)):
+            for obj in (
+                getattr(self.gui, "current_db", None),
+                getattr(getattr(self.gui, "current_db", None), "new_api", None),
+            ):
                 candidate = getattr(obj, "library_path", None)
                 if callable(candidate):
                     candidate = candidate()
@@ -1471,7 +1472,9 @@ class MuseFixerAction(DialogAction):
             info_dialog(
                 dialog,
                 _("Muse"),
-                _("Exchange folder is ready:\n{path}\n\nMuse picks requests up from its pending folder and answers into done.").format(path=task.result),
+                _(
+                    "Exchange folder is ready:\n{path}\n\nMuse picks requests up from its pending folder and answers into done."
+                ).format(path=task.result),
                 show=True,
             )
 
@@ -1501,10 +1504,7 @@ class MuseFixerAction(DialogAction):
                 fallback_model.addItems(task.result)
                 if current_fb and current_fb not in task.result:
                     fallback_model.addItem(current_fb)
-                fallback_model.setCurrentText(
-                    current_fb
-                    or "muse"
-                )
+                fallback_model.setCurrentText(current_fb or "muse")
                 info_dialog(
                     dialog,
                     _("Muse"),
@@ -1691,7 +1691,7 @@ class MuseFixerAction(DialogAction):
                 active_text = get_active_template_text()
                 tpl_vars = get_current_sample_vars()
                 bsize = max(1, batch.value())
-                per_req = min(bsize, 8) if covers.isChecked() else bsize
+                per_req = min(bsize, 20) if covers.isChecked() else bsize
 
                 est = engine.estimate_library_summary(
                     len(ids),
@@ -1780,7 +1780,7 @@ class MuseFixerAction(DialogAction):
             if all_scan_ids is None:
                 all_scan_ids = list(target_ids)
             bsize = max(1, batch.value())
-            per_request = min(bsize, 8) if covers.isChecked() else bsize
+            per_request = min(bsize, 20) if covers.isChecked() else bsize
             chunks = [target_ids[i : i + per_request] for i in range(0, len(target_ids), per_request)]
             total_chunks = len(chunks)
 
@@ -1805,11 +1805,7 @@ class MuseFixerAction(DialogAction):
             bar.setValue(0)
             bar.setFormat(_("Fixing books: %v of %m (%p%)"))
 
-            fb_model = (
-                (fallback_model.currentText().strip() or "muse")
-                if enable_fallback.isChecked()
-                else None
-            )
+            fb_model = (fallback_model.currentText().strip() or "muse") if enable_fallback.isChecked() else None
 
             def work():
                 try:
@@ -1819,9 +1815,26 @@ class MuseFixerAction(DialogAction):
                     completed_ids_set = set(engine.get_completed_batch_book_ids(b_dir)) if resume else set()
                     engine.save_scan_state(b_dir, all_scan_ids, completed_ids_set, scope=scan_scope, status="running")
 
-                    for offset, chunk_ids in enumerate(chunks):
+                    # Read the dialog/prefs once, up front: the batch workers
+                    # below never touch widgets, and nothing is re-read per batch.
+                    m_name = model.currentText().strip() or engine.DEFAULT_MODEL
+                    m_fields = chosen_fields()
+                    m_confidence = confidence.currentText()
+                    m_tags_remove = tags_remove.isChecked()
+                    m_interval = interval.value()
+                    m_excerpt = excerpt.isChecked()
+                    m_covers = covers.isChecked()
+                    m_providers = provider_enrich.isChecked()
+                    m_key = api_key()
+                    m_exchange = exchange_dir()
+                    m_wait = int(prefs.get("wait_minutes", 30)) * 60
+                    state_lock = threading.Lock()
+                    errors = []
+
+                    def run_chunk(offset, chunk_ids):
+                        nonlocal books_done
                         if cancel_flag.is_set():
-                            break
+                            return
                         curr_batch_idx = start_batch_num + offset
                         messages.put(
                             (
@@ -1838,26 +1851,26 @@ class MuseFixerAction(DialogAction):
                         # 1. Read ONLY this batch of books
                         batch_books = self.books_for(
                             chunk_ids,
-                            excerpt.isChecked(),
+                            m_excerpt,
                             on_book=lambda index, total, book: messages.put(("read_progress", (index, total, book))),
                             should_stop=cancel_flag.is_set,
-                            with_covers=covers.isChecked(),
-                            with_providers=provider_enrich.isChecked(),
+                            with_covers=m_covers,
+                            with_providers=m_providers,
                         )
                         if cancel_flag.is_set():
-                            break
+                            return
 
                         # 2. Process this batch with Muse
                         batch_suggestions, batch_skipped = engine.plan_fixes(
                             batch_books,
-                            api_key(),
-                            model.currentText().strip() or engine.DEFAULT_MODEL,
-                            chosen_fields(),
-                            confidence.currentText(),
+                            m_key,
+                            m_name,
+                            m_fields,
+                            m_confidence,
                             per_request,
-                            tags_remove.isChecked(),
+                            m_tags_remove,
                             cancelled=cancel_flag.is_set,
-                            min_interval=interval.value(),
+                            min_interval=m_interval,
                             instructions=active_text,
                             template_vars=tpl_vars,
                             system_instruction_mode=prefs["system_instruction_mode"],
@@ -1866,8 +1879,8 @@ class MuseFixerAction(DialogAction):
                             image_hydrator=prepare_image,
                             db=self.gui.current_db.new_api,
                             fallback_model=fb_model,
-                            exchange_dir=exchange_dir(),
-                            wait_seconds=int(prefs.get("wait_minutes", 30)) * 60,
+                            exchange_dir=m_exchange,
+                            wait_seconds=m_wait,
                         )
 
                         # 3. Save output SEPARATELY immediately!
@@ -1879,11 +1892,13 @@ class MuseFixerAction(DialogAction):
                             book_ids=chunk_ids,
                             total_batches=total_all_batches,
                         )
-                        books_done += len(chunk_ids)
-                        completed_ids_set.update(chunk_ids)
-                        engine.save_scan_state(
-                            b_dir, all_scan_ids, completed_ids_set, scope=scan_scope, status="running"
-                        )
+                        with state_lock:
+                            books_done += len(chunk_ids)
+                            completed_ids_set.update(chunk_ids)
+                            done_now = books_done
+                            engine.save_scan_state(
+                                b_dir, all_scan_ids, completed_ids_set, scope=scan_scope, status="running"
+                            )
 
                         messages.put(
                             (
@@ -1894,15 +1909,26 @@ class MuseFixerAction(DialogAction):
                                     "path": saved_path,
                                     "suggestions_count": len(batch_suggestions),
                                     "skipped_count": len(batch_skipped),
-                                    "done": books_done,
+                                    "done": done_now,
                                 },
                             )
                         )
 
-                        # Free memory immediately
-                        del batch_books
-                        del batch_suggestions
-                        del batch_skipped
+                    # Up to three batches in flight at once: while Muse is
+                    # answering one batch, the next ones are already being read
+                    # and sent, and Muse's pickup answers the queue together.
+                    # A failed batch cancels the rest and lands in the same
+                    # partial-results path a single failed batch used before.
+                    with ThreadPoolExecutor(max_workers=min(3, len(chunks) or 1)) as pool:
+                        futures = [pool.submit(run_chunk, offset, chunk_ids) for offset, chunk_ids in enumerate(chunks)]
+                        for fut in futures:
+                            try:
+                                fut.result()
+                            except Exception as exc:  # noqa: BLE001 - surfaced below
+                                errors.append(exc)
+                                cancel_flag.set()
+                    if errors:
+                        raise errors[0]
 
                     # 4. Compile it together!
                     messages.put(("compiling", {}))
@@ -1979,7 +2005,7 @@ class MuseFixerAction(DialogAction):
                             sk_count=info["skipped_count"],
                         )
                     )
-                    completed_books = info["done"]
+                    completed_books = max(completed_books, info["done"])
                     bar.setRange(0, max(1, total_books))
                     bar.setValue(info["done"])
                     bar.setFormat(_("Fixing books: %v of %m (%p%)"))
@@ -2047,7 +2073,7 @@ class MuseFixerAction(DialogAction):
                 elif kind == "skipped":
                     log(_("✖ {text}").format(text=info["text"]))
                 elif kind == "progress":
-                    completed_books = info["done"]
+                    completed_books = max(completed_books, info["done"])
                     bar.setRange(0, max(1, total_books))
                     bar.setValue(completed_books)
                     bar.setFormat(_("Fixing books: %v of %m (%p%)"))
@@ -2286,7 +2312,9 @@ class MuseFixerAction(DialogAction):
             finally:
                 set_busy(False)
 
-        key.editingFinished.connect(save_prefs)  # the folder is remembered as soon as it is typed, not only after a check
+        key.editingFinished.connect(
+            save_prefs
+        )  # the folder is remembered as soon as it is typed, not only after a check
         dialog.finished.connect(lambda _result: save_prefs())
         test_key_btn.clicked.connect(do_test_api_key)
         models_btn.clicked.connect(do_list_models)

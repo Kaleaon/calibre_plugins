@@ -63,6 +63,7 @@ __all__ = [
     "describe_book",
     "describe_change",
     "generate",
+    "request_id_for",
     "list_models",
     "validate_api_key",
     "epub_excerpt",
@@ -104,7 +105,7 @@ __all__ = [
 EXCHANGE_DIRNAME = ".muse-fixer"
 DEFAULT_MODEL = "muse"
 DEFAULT_WAIT_SECONDS = 1800
-POLL_SECONDS = 2
+POLL_SECONDS = 0.5
 CONFIDENCE = {"low": 0, "medium": 1, "high": 2}
 FIELDS = ("title", "authors", "series", "tags", "language", "isbn")
 IMAGE_LIMIT = 6_000_000  # bytes; a bigger cover or back page is skipped rather than uploaded
@@ -213,7 +214,7 @@ def get_default_template_vars(
     **extra,
 ):
     f_list = fields if fields is not None else FIELDS
-    if isinstance(f_list, (list, tuple)):
+    if isinstance(f_list, list | tuple):
         fields_str = ", ".join(f_list)
     else:
         fields_str = str(f_list)
@@ -419,13 +420,13 @@ def describe_book(book):
 
 def describe_change(field, old, new):
     if field == "series":
-        if isinstance(old, (list, tuple)) or isinstance(new, (list, tuple)):
+        if isinstance(old, list | tuple) or isinstance(new, list | tuple):
 
             def fmt(v):
                 return (
                     f"{v[0]} #{v[1]:g}"
-                    if isinstance(v, (list, tuple)) and len(v) == 2 and v[0] and v[1] is not None
-                    else (v[0] if isinstance(v, (list, tuple)) and len(v) > 0 else v)
+                    if isinstance(v, list | tuple) and len(v) == 2 and v[0] and v[1] is not None
+                    else (v[0] if isinstance(v, list | tuple) and len(v) > 0 else v)
                 ) or "(none)"
 
             return f"series {fmt(old)} → {fmt(new)}"
@@ -433,7 +434,7 @@ def describe_change(field, old, new):
     if field == "series_index":
 
         def fmt_idx(v):
-            return (f"{v:g}" if isinstance(v, (int, float)) else str(v)) if v is not None else "(none)"
+            return (f"{v:g}" if isinstance(v, int | float) else str(v)) if v is not None else "(none)"
 
         return f"series_index {fmt_idx(old)} → {fmt_idx(new)}"
     if field == "isbn":
@@ -539,6 +540,20 @@ def _to_content_blocks(parts):
     return blocks
 
 
+def request_id_for(sys_inst, content):
+    """Deterministic request id: a hash of the instructions plus the batch.
+
+    The same books under the same instructions always produce the same id, so
+    re-running a check after a cancel/timeout finds the answer Muse already
+    left in done/ instead of sending the batch again. Any change to a book's
+    data or the instructions changes the id and sends a fresh request.
+    """
+    import hashlib
+
+    blob = json.dumps({"system": sys_inst, "content": content}, ensure_ascii=False, sort_keys=True, default=str)
+    return "req-" + hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
 def generate(
     api_key, model, prompt, system_instruction_mode="append", custom_instructions="", system_instruction=None, **kw
 ):
@@ -566,7 +581,7 @@ def generate(
     if transport is not None:
         body = json.dumps({"model": model or DEFAULT_MODEL, "system": sys_inst, "content": content}).encode("utf-8")
         raw = transport("muse://exchange", {"Content-Type": "application/json"}, body, kw.get("timeout", 120))
-        return _parse_answer_text(raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw))
+        return _parse_answer_text(raw.decode("utf-8") if isinstance(raw, bytes | bytearray) else str(raw))
 
     cancelled = kw.get("cancelled", lambda: False)
     sleep = kw.get("sleep", time.sleep)
@@ -574,9 +589,24 @@ def generate(
     folder = check_exchange(kw.pop("exchange_dir", None))
     wait_seconds = float(kw.pop("wait_seconds", DEFAULT_WAIT_SECONDS))
     poll = float(kw.pop("poll_seconds", POLL_SECONDS))
-    import uuid
 
-    request_id = f"{int(time.time() * 1000)}-{uuid.uuid4().hex[:8]}"
+    request_id = request_id_for(sys_inst, content)
+    done_path = os.path.join(folder, "done", request_id + ".json")
+    if os.path.isfile(done_path):
+        # An answer for this exact batch is already waiting (Muse answered
+        # while a previous run was cancelled or timed out): consume it now
+        # instead of sending the batch again. A file that is still being
+        # written (empty or half-written) does not parse — fall through and
+        # wait for the finished answer below instead of failing on it.
+        try:
+            with open(done_path, encoding="utf-8") as f:
+                waiting_text = f.read()
+            waiting_answer = _parse_answer_text(waiting_text)
+        except (MuseError, OSError):
+            waiting_answer = None
+        if waiting_answer is not None:
+            notify(f"Muse already answered this batch (request {request_id}) — using that answer.")
+            return waiting_answer
     payload = {
         "kind": "muse-library-fixer-request",
         "version": 1,
@@ -593,7 +623,6 @@ def generate(
     with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=1)
     os.replace(tmp_path, pending_path)
-    done_path = os.path.join(folder, "done", request_id + ".json")
     notify(
         f"Sent this batch to Muse — request {request_id} is waiting in {os.path.join(folder, 'pending')}. "
         f"Muse picks it up from there (through Calibre Link, or open the folder and hand the file to Muse). "
@@ -601,18 +630,34 @@ def generate(
     )
     waited = 0.0
     last_notice = 0.0
+    unsettled_polls = 0
     while waited < wait_seconds:
         if cancelled():
             raise MuseError("Cancelled")
         if os.path.isfile(done_path):
             try:
                 with open(done_path, encoding="utf-8") as f:
-                    return _parse_answer_text(f.read())
-            finally:
+                    answer_text = f.read()
+            except OSError:
+                answer_text = ""
+            if answer_text.strip():
+                try:
+                    answer = _parse_answer_text(answer_text)
+                except MuseError:
+                    # Half-written JSON: the upload is still landing. Give it
+                    # a short grace window before treating it as a bad answer.
+                    unsettled_polls += 1
+                    if unsettled_polls <= 20:
+                        sleep(poll)
+                        waited += poll
+                        continue
+                    raise
                 try:
                     os.remove(pending_path)
                 except OSError:
                     pass
+                return answer
+            # Empty file: created by the upload but not written yet — keep waiting.
         sleep(poll)
         waited += poll
         if waited - last_notice >= 60:
@@ -1486,7 +1531,7 @@ def save_batch_output(
         if "changes" in entry and isinstance(entry["changes"], dict):
             raw_changes = {}
             for field, vals in entry["changes"].items():
-                if isinstance(vals, (list, tuple)) and len(vals) == 2:
+                if isinstance(vals, list | tuple) and len(vals) == 2:
                     raw_changes[field] = [vals[0], vals[1]]
                 else:
                     raw_changes[field] = vals
@@ -1560,7 +1605,7 @@ def compile_batch_outputs(batch_dir_or_files):
     """Compiles separate batch JSON files into a unified CompiledBatchResult (suggestions, skipped).
     Deduplicates suggestions by book id (keeping the latest occurrence) while preserving order.
     Accepts either a directory path or an iterable of file paths."""
-    if isinstance(batch_dir_or_files, (list, tuple, set)):
+    if isinstance(batch_dir_or_files, list | tuple | set):
         files = list(batch_dir_or_files)
     else:
         files = list_batch_files(batch_dir_or_files)
