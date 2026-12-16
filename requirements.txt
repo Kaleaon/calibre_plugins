@@ -503,10 +503,6 @@ cloudscraper==1.2.71 \
     # via
     #   -r requirements.in
     #   fanficfare
-colorama==0.4.6 ; sys_platform == "win32" \
-    --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
-    --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
-    # via pytest
 distlib==0.4.4 \
     --hash=sha256:ca4175b4ac7f71223cc30ed7248c45d2b38c2439d8ee6e498ab67ed63cf3508d \
     --hash=sha256:cf09d55b1e85a89576b036aeb71550bfd68320f3f21761ca329eadadad918638
@@ -519,14 +515,7 @@ fanficfare==4.63.0 \
     --hash=sha256:21338d88297303b09a64f00dab5982b0760902d91829629d66c162c98feba9ef \
     --hash=sha256:d417cfb08a96f7a4a763404fed03c7f6f9fec481c1bc96a55b498121b909df39
     # via -r requirements.in
-filelock==4.5.3 ; python_version >= "3.11" \
-    --hash=sha256:06886998a31a109eba424856c325ba935bc3a3d4c78e902b64a0179780f33ea9 \
-    --hash=sha256:d61a1ef06e7eb38e07eff592fc365bbb57e1811fc3f916cd571518a1f2743f60
-    # via
-    #   -r requirements.in
-    #   python-discovery
-    #   virtualenv
-filelock==4.1.0 ; python_version < "3.11" \
+filelock==4.1.0 \
     --hash=sha256:2ce9818e3e2d8f284c1a964414447ef148d42a5fd5e2a477a7118e574b293ec1 \
     --hash=sha256:ad7f724afef953e731b1cc39bcd3a09166d72ed7fcdf29e6e88b1c3235c6715d
     # via
@@ -777,13 +766,13 @@ pyparsing==3.3.3 \
     # via
     #   -r requirements.in
     #   cloudscraper
-pyqt6==6.12.0 \
-    --hash=sha256:1922bf7440310845a4fd06f4242288084dc26cf682a67e561b115570a8def3d1 \
-    --hash=sha256:2799f2e75594af313222a2dc2da9f965fe88be29ee4293d7937e7763630f5610 \
-    --hash=sha256:c4db4696d70bdaa224545190283d070cffeca54b4060b8a10676b5b16aa96f67 \
-    --hash=sha256:c764f22d101ea9885533ee8452752b929e2ad1d3d77a5c1c12ac82e5f30c99ae \
-    --hash=sha256:d3e021b716bae880224422f9d1b894d2d53de7e60e60dbc43f860723f9cc300b \
-    --hash=sha256:fd173c00432fa60580e6c4e44aa0c30b60160b0873832799fc65aa0d582647a0
+pyqt6==6.12.1 \
+    --hash=sha256:04d189a18acdd8d5d64f3e99152af42381f26761f1e84c049dec317efe5372a9 \
+    --hash=sha256:17bb18b3ae953ab54b23026291ecea2579b028597b56c281a752c8ed66dd1a58 \
+    --hash=sha256:86f77dcb30882014fce9fe0912d9d7aed7f20f17b957b7c5fb0ee67410e89870 \
+    --hash=sha256:91c3a6a520f3e35e022bb7e05a6bf7d47d5b25eb0f0d6ca9c734c18d12d470ff \
+    --hash=sha256:b432aa5ffbdaf90a0b909fd47cb1aa908808ae20928561beed0db9fe2ac6347e \
+    --hash=sha256:f3c5588b42e786e25d94e070366762225a863de77c884a6aabc7553a9eeb98ad
     # via -r requirements.in
 pyqt6-qt6==6.12.0 \
     --hash=sha256:2460119ac5f725cfddc331bd56eca22fbb61b29a549d417b7bcc304c7fc9459b \
@@ -833,31 +822,6 @@ python-discovery==1.9.5 \
     --hash=sha256:86279f5d2728bc067de28b7ddc571be2eacc2ae0e7048f8629d2481a0f8848a2 \
     --hash=sha256:a1fae8fca11e4bc61e38491c2aafff29e430b3c5e272d51ae52fb895bc4c0fac
     # via virtualenv
-pywin32==312 ; sys_platform == "win32" \
-    --hash=sha256:02ebca0f0242b75292e218065004310d6a477407c09fa449bfe4f6022bc0c0fc \
-    --hash=sha256:17948aeadbdb091f0ced6ef0841620794e68327b94ee415571c1203594b7215c \
-    --hash=sha256:3020656e34f1cf7faeb7bccd2b84653a607c6ff0c55ada85e6487d61716deabd \
-    --hash=sha256:59aba5d5940842075343a5ddc6b11f1cdf0d1567fe745290359dfbcc7c2eb831 \
-    --hash=sha256:5c1fbe4a937a73ae9297384a3da38518cbc694c68ad8a809b2e19acd350f03ed \
-    --hash=sha256:5dbc35d2b5320dc07f25fa31269cfb767471002b17de5eb067d03da68c7cb2db \
-    --hash=sha256:6017c58e12f6809fbb0555b75df144c2922a9ffd18e4b9b5afa863b6c1a9d950 \
-    --hash=sha256:772235332b5d1024c696f11cea1ae4be7930f0a8b894bb43db14e3f435f1ff7e \
-    --hash=sha256:7a27df850933d16a8eabfbaeb73d52b273e2da667f80d70b01a89d1f6828d02c \
-    --hash=sha256:9fce94568364e0155e6dfb781ac5d95903be8baf28670632beab1b523f300daa \
-    --hash=sha256:a4dd3a848290ef724347b19f301045831d8e802fa4464f491b98b1e0a081432e \
-    --hash=sha256:a77a90fbb6881238d2ca9c6fd797b25817f3768fe78d214a90137ff055a75f5b \
-    --hash=sha256:a8597d28f267b39074aef51fa593530082b39cbe5a074226096857b1fed2dfb9 \
-    --hash=sha256:b2200a054ca6d6625c4842fc56a4976a4b47f96b73dbe5538c3f813a80359f47 \
-    --hash=sha256:b457f6d628a47e8a7346ce22acb7e1a46a4a78b52e1d17e1af56871bd19a93bc \
-    --hash=sha256:c2f03a0f73f804a13c2735b99392b0cd426bb4f2c4d0178e5ac966a0f21618d5 \
-    --hash=sha256:c53e878d15a1c44788082bfe712a905433473aa38f86375b7cf8b45e3acbaaf9 \
-    --hash=sha256:d11417d84412f859b722fad0841b3614459ed0047f7542d8362e77884f6b6e8a \
-    --hash=sha256:d620900033cc7531e50727c3c8333091df5dd3ffe6d68cdca38c03f5821408d5 \
-    --hash=sha256:dab4f65ac9c4e48400a2a0530c46c3c579cd5905ecd11b80692373915269208b \
-    --hash=sha256:dc90147579a905b8635e1b0ec6514967dcb07e6e0d9c42f1477feef14cac23bb
-    # via
-    #   -r requirements.in
-    #   fanficfare
 pyyaml==6.0.3 \
     --hash=sha256:00c4bdeba853cc34e7dd471f16b4114f4162dc03e6b7afcc2128711f0eca823c \
     --hash=sha256:0150219816b6a1fa26fb4699fb7daa9caf09eb1999f3b70fb6e786805e80375a \
@@ -981,12 +945,6 @@ six==1.17.0 \
 soupsieve==2.10 ; python_version < "3.11" \
     --hash=sha256:49e9380d7d2905463583bafe285e818c7366a9ed7b3aee221c1ac79c905d8bc0 \
     --hash=sha256:8596eb8967d744174820280fa62b4542a2e955bfaccca73ed8a13c6eb8e9b502
-    # via
-    #   -r requirements.in
-    #   beautifulsoup4
-soupsieve==4.1.1 ; python_version >= "3.11" \
-    --hash=sha256:8ff3422dab0b720fb667ee79864d80531a0e57994a13eb701697719ffcb751f6 \
-    --hash=sha256:b296bd2d2f65b1a78149f3d7bf6736a147d2c9e2dfbde0e4404639d748a02e03
     # via
     #   -r requirements.in
     #   beautifulsoup4
