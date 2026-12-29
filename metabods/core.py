@@ -283,6 +283,12 @@ def parse_print_page(page, chapter_range=None):
         sections = [sec for i, sec in enumerate(sections) if i in indices]
         if not sections:
             raise ValueError(f'No chapters match range "{chapter_range}" (story has {total_sections} chapter(s))')
+    return {
+        "title": title,
+        "author": author,
+        "copyright": copyright_holder,
+        "sections": sections,
+    }
     return {"title": title, "author": author, "copyright": copyright_holder, "sections": sections}
 
 

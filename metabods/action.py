@@ -119,6 +119,13 @@ class MetabodsAction(libkit.DownloaderAction):
         if task.error:
             failures.append(str(task.error))
         imported, build_errors = libkit.import_stories(
+            self.gui,
+            stories,
+            combine,
+            title,
+            core.build_epub,
+            IDENTIFIER,
+            core.PUBLISHER,
             self.gui, stories, combine, title, core.build_epub, IDENTIFIER, core.PUBLISHER
         )
         failures.extend(build_errors)

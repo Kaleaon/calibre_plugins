@@ -28,6 +28,13 @@ PRINT = (
 
 def story(sid="one", parts=PRINT):
     s = core.parse_print_page(parts)
+    s.update(
+        id=sid,
+        url=core.story_url(sid),
+        tags=["Tag A", "Tag B"],
+        categories=["M/M"],
+        summary="A summary & more",
+    )
     s.update(id=sid, url=core.story_url(sid), tags=["Tag A", "Tag B"], categories=["M/M"], summary="A summary & more")
     return s
 
@@ -46,6 +53,10 @@ def check_epub(test, data):
 class InputTests(unittest.TestCase):
     def test_classify(self):
         self.assertEqual(core.classify("bennet-3120"), ("story", "bennet-3120"))
+        self.assertEqual(
+            core.classify("https://www.metabods.com/mbxy/site/story.php?id=a-b-1"),
+            ("story", "a-b-1"),
+        )
         self.assertEqual(core.classify("https://www.metabods.com/mbxy/site/story.php?id=a-b-1"), ("story", "a-b-1"))
         self.assertEqual(core.classify("metabods.com/mbxy/site/story_print.php?id=x"), ("story", "x"))
         kind, url = core.classify("https://metabods.com/mbxy/site/archive.php?list=author&id=368")
@@ -170,7 +181,11 @@ class SearchTagsTests(unittest.TestCase):
         )
         elapsed = time.monotonic() - start
 
-        self.assertLess(elapsed, 0.5, f"5 tags took {elapsed:.2f}s; expected parallel completion under 0.5s")
+        self.assertLess(
+            elapsed,
+            0.5,
+            f"5 tags took {elapsed:.2f}s; expected parallel completion under 0.5s",
+        )
         self.assertEqual(len(results), 5)
         self.assertIn(1, results)
         self.assertEqual(results[1][0]["id"], "story-1")
@@ -355,6 +370,8 @@ class StoryTests(unittest.TestCase):
 
     def test_single_part_uses_story_title(self):
         one = PRINT.replace(
+            '<div class="xyp_section"><h3>Part 2</h3>',
+            '<div class="xyp_section"><h3 class="x">Skip</h3>',
             '<div class="xyp_section"><h3>Part 2</h3>', '<div class="xyp_section"><h3 class="x">Skip</h3>'
         )
         s = core.parse_print_page(one.split('<div class="xyp_section"><h3 class="x">')[0] + "</body>")
@@ -395,6 +412,10 @@ class FetcherTests(unittest.TestCase):
                 raise OSError("boom")
             return FakeResponse("café".encode())
 
+        self.assertEqual(
+            storykit.Fetcher(min_interval=0, opener=opener).get("https://metabods.com/x"),
+            "café",
+        )
         self.assertEqual(storykit.Fetcher(min_interval=0, opener=opener).get("https://metabods.com/x"), "café")
         self.assertEqual(len(calls), 2)
         with self.assertRaises(storykit.Cancelled):
