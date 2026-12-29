@@ -57,6 +57,13 @@ class RuleSetManagerRealQtTests(unittest.TestCase):
 
         cp_pkg = types.ModuleType("calibre_plugins")
         cp_pkg.__path__ = []
+        for key in list(sys.modules):
+            if key == "calibre_plugins.story_collection_tagger" or key.startswith(
+                "calibre_plugins.story_collection_tagger."
+            ):
+                sys.modules.pop(key, None)
+        cp_mod = types.ModuleType("calibre_plugins")
+        cp_mod.__path__ = []
         tagger_pkg = types.ModuleType("calibre_plugins.story_collection_tagger")
         tagger_pkg.__path__ = [str(repo_root / "tagger"), str(repo_root / "common")]
         cp_pkg.story_collection_tagger = tagger_pkg
