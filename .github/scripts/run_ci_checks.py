@@ -75,9 +75,10 @@ def check_lint():
         # On push without PR base_ref
         targets = python_files if python_files else ["."]
 
+    targets = [os.path.normpath(f) for f in targets]
     print(f"Running ruff checks on {len(targets)} target(s): {targets}")
-    subprocess.run(["ruff", "check"] + targets, check=True)
-    subprocess.run(["ruff", "format", "--check"] + targets, check=True)
+    subprocess.run([sys.executable, "-m", "ruff", "check"] + targets, check=True)
+    subprocess.run([sys.executable, "-m", "ruff", "format", "--check"] + targets, check=True)
     return 0
 
 
@@ -87,18 +88,22 @@ def check_tests():
 
     # Map changed files to relevant test suites
     module_test_map = {
+        "common": ["tests/test_guikit*.py"],
         "fanfic": ["tests/test_fanfic*.py", "tests/test_flaresolverr*.py"],
         "furry": ["tests/test_furry*.py"],
         "gemini": ["tests/test_gemini*.py"],
-        "media": ["tests/test_media*.py"],
+        "media": ["tests/test_media*.py", "tests/test_mutagen_writer*.py"],
         "metabods": ["tests/test_metabods*.py"],
         "nifty": ["tests/test_nifty*.py"],
-        "reddit": ["tests/test_reddit*.py"],
+        "reddit": ["tests/test_reddit*.py", "tests/test_manifest_reordering.py"],
         "scrubber": ["tests/test_scrubber*.py"],
-        "scrubber_plugin": ["tests/test_scrubber*.py"],
+        "scrubber_plugin": ["tests/test_scrubber*.py", "tests/test_epub_merge*.py"],
         "story": ["tests/test_story*.py"],
+        "tagger": ["tests/test_tagger*.py", "tests/test_rule_set_manager*.py"],
         "takeout": ["tests/test_takeout*.py"],
         "takeout_plugin": ["tests/test_takeout*.py"],
+        "plugin": ["tests/test_takeout*.py", "tests/test_plugin*.py"],
+        "third_party": ["tests/test_mutagen_writer*.py"],
     }
 
     for f in changed_files:

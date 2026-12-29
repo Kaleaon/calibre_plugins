@@ -8,6 +8,7 @@ This guide provides instructions and reference commands for automated agents and
 
 ### Environment Requirements
 - **Python**: 3.12+
+- **Go**: 1.27.3+ (required for building and testing the Calibre Link Tailscale sidecar in `calibre_link/sidecar/`)
 - **Calibre Dependencies & Qt**: GUI tests and dialog tests rely on `PyQt6`.
 
 ### Installing Dependencies
@@ -42,7 +43,7 @@ To match the continuous integration (CI) pipeline in `.github/workflows/ci.yml`,
 
 ## 3. Building Plugin Packages (Strict Mode)
 
-To build all 10 suite plugin zip packages into the `dist/` directory in strict packaging mode (the eleventh tool, Calibre Link, is built separately from `calibre_link/` via its Go sidecar and its release ZIP is committed to `dist/` prebuilt):
+To build all 11 suite plugin zip packages — plus the 10 companion metadata-source zips (one per plugin; Calibre registers exactly one plugin per ZIP, so each source ships separately, reusing its plugin's modules — see `SOURCES`/`SOURCE_FILES` in `build_plugins.py` and `common/metakit.py`) — into the `dist/` directory in strict packaging mode (the twelfth tool, Calibre Link, is built separately from `calibre_link/` via its Go sidecar and its release ZIP is committed to `dist/` prebuilt; it has no metadata source, as it is the bridge that consumes them). The eleventh suite plugin is the Plugin Pack Manager (`pack_manager/`), the bulk installer/updater for the whole pack; its pack list (`pack_manager/manifest.py`) is test-checked against `build_plugins.py`, and `install_all.py` at the repo root is the command-line twin of the same installer (drives `calibre-customize`, or `--copy-to` a plugins folder):
 
 ```bash
 python build.py
@@ -50,6 +51,29 @@ python build_plugins.py --strict
 ```
 
 The `--strict` flag ensures the build fails if vendored dependencies (such as `fanficfare`) or shared modules are missing.
+
+### Building Go Sidecar Binaries (Calibre Link)
+
+The Calibre Link plugin bundles Go-compiled Tailscale sidecar binaries (`calibre-tsnet-windows-amd64.exe` and `calibre-tsnet-linux-amd64`). To compile the sidecar binaries and package `CalibreLink.zip`:
+
+On Linux/macOS:
+```bash
+calibre_link/sidecar/build.sh
+python calibre_link/build_zip.py
+```
+
+On Windows (PowerShell):
+```powershell
+New-Item -ItemType Directory -Force -Path calibre_link/tailscale
+Push-Location calibre_link/sidecar
+$env:CGO_ENABLED = "0"; $env:GOOS = "windows"; $env:GOARCH = "amd64"
+go build -trimpath -ldflags "-s -w" -o ../tailscale/calibre-tsnet-windows-amd64.exe .
+$env:GOOS = "linux"
+go build -trimpath -ldflags "-s -w" -o ../tailscale/calibre-tsnet-linux-amd64 .
+Remove-Item Env:CGO_ENABLED, Env:GOOS, Env:GOARCH
+Pop-Location
+python calibre_link/build_zip.py
+```
 
 ---
 
@@ -62,13 +86,21 @@ QT_QPA_PLATFORM=offscreen PYTHONPATH=. pytest
 
 When targeting a specific plugin's tests (as done in CI for pull requests):
 ```bash
-QT_QPA_PLATFORM=offscreen PYTHONPATH=. pytest tests/test_reddit.py tests/test_reddit_login.py tests/test_reddit_registry.py
+QT_QPA_PLATFORM=offscreen PYTHONPATH=. pytest tests/test_calibre_link_ui.py
 ```
 
-### Test Suite Execution with `unittest` (CI Alignment)
+### Test Suite Execution with `pytest` (CI Alignment)
 To run the exact unit test suite command executed in CI:
 ```bash
-QT_QPA_PLATFORM=offscreen PYTHONPATH=. python -m unittest discover -s tests -p "test_*.py" -v
+QT_QPA_PLATFORM=offscreen PYTHONPATH=. python -m pytest tests/
+```
+
+### Go Sidecar Unit Tests & Vet Checks
+To run the Go sidecar unit test suite and vet checks in `calibre_link/sidecar/`:
+```bash
+cd calibre_link/sidecar
+go test -v ./...
+go vet ./...
 ```
 
 ### Edge Case: Environments Without Qt / PyQt6
