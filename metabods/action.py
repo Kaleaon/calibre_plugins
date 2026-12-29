@@ -126,6 +126,7 @@ class MetabodsAction(libkit.DownloaderAction):
             core.build_epub,
             IDENTIFIER,
             core.PUBLISHER,
+            self.gui, stories, combine, title, core.build_epub, IDENTIFIER, core.PUBLISHER
         )
         failures.extend(build_errors)
         lines = [f"{imported} book(s) added."]

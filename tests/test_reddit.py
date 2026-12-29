@@ -855,6 +855,47 @@ class IndexTests(unittest.TestCase):
         self.assertEqual([r["label"] for r in missing], ["Chapter 999"])
         self.assertEqual(unlisted, [])
 
+    # Rows in the shape of the real Out of Cruel Space Archive sheet (gid 1375133682): a Seq that runs unbroken
+    # across the rename, a Short Link per chapter, suffixed chapters minutes apart, and one ISO-form date.
+    REAL_CSV = ('Out of Cruel Space (an extension of Kerserv\'s Archive - link on the right),,,,,,,,,\n'
+                'Date (CEST),Author,Chapter,Note,,Content by Type,,,Seq,Short Link,CTN\n'
+                '2021/05/19 04:30,KyleKKent,Chapter 001,Pirates,,Notes,,,1,OOCS 001,\n'
+                '2024/05/11 21:21,KyleKKent,Chapter 999,HHH,,,,,1528,OOCS 999,\n'
+                '2024/05/12 20:16,KyleKKent,"Into A Wider Galaxy, Chapter 001",Dauntless,,,,,1529,IAWG 001,\n'
+                '2024/06/11 20:32,KyleKKent,"Into A Wider Galaxy, Chapter 030 Plot",For Newest England,,,,,1572,IAWG 030-P,\n'
+                '2024/06/11 20:34,KyleKKent,"Into A Wider Galaxy, Chapter 030 [NSFW]",For Newest England,,,,,1573,IAWG 030,\n'
+                '2024/08/31 20:39,KyleKKent,"Into A Wider Galaxy, Chapter 097-A [NSFW]",A Scion of Many Worlds,,,,,1684,IAWG 097-A,\n'
+                '2024/08/31 20:41,KyleKKent,"Into A Wider Galaxy, Chapter 097-B SFW",A Scion of Many Worlds,,,,,1685,IAWG 097-B,\n'
+                '2026-07-19T20:44,KyleKKent,"Into A Wider Galaxy, Chapter 726",Undying Blues,,,,,2716,IAWG 726,\n')
+
+    def test_real_sheet_rows_keep_seq_ref_era_suffix_and_iso_dates(self):
+        rows = core.parse_index(self.REAL_CSV, 'KyleKKent')
+        self.assertEqual(len(rows), 8, 'the ISO-dated row (IAWG 726) is kept, not dropped')
+        self.assertEqual((rows[0]['seq'], rows[0]['ref'], rows[0]['era'], rows[0]['suffix']), (1, 'OOCS 001', '', ''))
+        self.assertEqual((rows[2]['seq'], rows[2]['ref'], rows[2]['era']), (1529, 'IAWG 001', 'into a wider galaxy'),
+                         'the Seq runs unbroken across the rename: OOCS 999 is 1528, IAWG 001 is 1529')
+        self.assertEqual((rows[3]['suffix'], rows[3]['ref']), ('Plot', 'IAWG 030-P'))
+        self.assertEqual((rows[5]['suffix'], rows[6]['suffix']), ('-A [NSFW]', '-B SFW'))
+        self.assertEqual((rows[7]['n'], rows[7]['ref']), (726, 'IAWG 726'))
+        self.assertAlmostEqual(rows[7]['ts'], core.datetime(2026, 7, 19, 18, 44, tzinfo=core.timezone.utc).timestamp())
+
+    def test_suffixed_and_restarted_chapters_match_their_own_posts(self):
+        rows = core.parse_index(self.REAL_CSV, 'KyleKKent')
+        posts = [self.post('t3_first', 'Out of Cruel Space, Part 1', '2021-05-19 02:30'),
+                 self.post('t3_iawg1', 'OOCS, Into A Wider Galaxy, Part 1', '2024-05-12 18:16'),
+                 self.post('t3_plot', 'OOCS, Into A Wider Galaxy, Part 30 Plot', '2024-06-11 18:32'),
+                 self.post('t3_nsfw', 'OOCS, Into A Wider Galaxy, Part 30', '2024-06-11 18:34'),
+                 self.post('t3_a', 'OOCS, Into A Wider Galaxy, Part 97', '2024-08-31 18:39'),
+                 self.post('t3_b', 'OOCS, Into A Wider Galaxy, Part 97', '2024-08-31 18:41'),
+                 self.post('t3_726', 'OOCS, Into A Wider Galaxy, Part 726', '2026-07-19 18:44')]
+        matched, missing, unlisted = core.match_index(posts, rows)
+        self.assertEqual({pid: r['ref'] for pid, r in matched.items()}, {
+            't3_first': 'OOCS 001', 't3_iawg1': 'IAWG 001', 't3_plot': 'IAWG 030-P', 't3_nsfw': 'IAWG 030',
+            't3_a': 'IAWG 097-A', 't3_b': 'IAWG 097-B', 't3_726': 'IAWG 726'},
+            'each post takes its own row: era, suffix and the ISO-dated chapter included')
+        self.assertEqual([r['label'] for r in missing], ['Chapter 999'])
+        self.assertEqual(unlisted, [])
+
     def test_index_is_fetched_once_a_day_survives_failures_and_names_the_chapters(self):
         calls = []
 
@@ -1077,6 +1118,36 @@ class DiscoveryTests(unittest.TestCase):
             [],
             "and top-rated will not offer it again as a second book",
         )
+
+    def test_retitled_series_is_one_group_and_its_follow_is_the_preset(self):
+        def p(i, title):
+            return {'id': f't3_k{i}', 'title': title, 'author': 'KyleKKent', 'flair': 'OC', 'created': 1620000000.0 + i * 86400,
+                    'html': '<p>x</p>', 'link': '', 'score': 5}
+        entries = [p(1, 'Out of Cruel Space, Part 1'), p(2, 'Out of Cruel Space, Part 2'), p(3, 'Out of Cruel Space, Part 999'),
+                   p(4, 'OOCS, Into A Wider Galaxy, Part 1'), p(5, 'OOCS, Into A Wider Galaxy, Part 2'),
+                   p(6, 'OOCS, Into A Wider Galaxy, Part 823'), p(7, 'Out of Cruel Space Side Story: Of Dog, Volpir, and Man, Part 1')]
+        groups = core.group_series(entries)
+        kyle = [g for g in groups if g['author'] == 'KyleKKent']
+        merged = [g for g in kyle if g['name'] == 'Out of Cruel Space']
+        self.assertEqual(len(merged), 1, 'the two title eras are one group, not two series')
+        self.assertEqual(len(merged[0]['posts']), 6, 'both eras\' parts are in it; the side story stays its own group')
+        self.assertTrue(merged[0]['is_series'])
+        follow = core.series_follow(merged[0])
+        preset = core.PRESETS[0]
+        self.assertEqual((follow['name'], follow['title_filter'], follow['author_filter'], follow['index_url'], follow['title_from_body']),
+                         (preset['name'], preset['title_filter'], preset['author_filter'], preset['index_url'], True),
+                         'following the discovered group brings the preset: both eras matched, chapter index attached')
+        for title, want in (('Out of Cruel Space, Part 5', True), ('OOCS, Into A Wider Galaxy, Part 800', True),
+                            ('Out of Cruel Space Side Story: Of Dog, Volpir, and Man', False)):
+            self.assertEqual(core.matches({'title': title, 'author': 'KyleKKent', 'html': '<p>x</p>'}, follow), want, title)
+
+    def test_following_either_era_of_a_retitled_series_counts_as_following_it(self):
+        split_follow = core.new_follow('OOCS, Into A Wider Galaxy', 'u/KyleKKent', 'OOCS', 'KyleKKent')
+        self.assertIn(('kylekkent', 'out of cruel space'), core.followed_keys([split_follow]),
+                      'an existing follow under the new title covers the canonical series')
+        merged = {'name': 'Out of Cruel Space', 'author': 'KyleKKent', 'authors': ['KyleKKent'], 'posts': [1, 2, 3],
+                  'numbers': {1, 2, 3}, 'flairs': set(), 'score': 10 ** 9, 'is_series': True}
+        self.assertEqual(core.top_series([merged], 5, 3, [split_follow]), [], 'and top-rated will not offer it again as a second book')
 
     def scored(self):
         def p(i, title, author, score):
@@ -2333,7 +2404,6 @@ def ensure_qt():
 
         try:
             from PyQt6 import QtCore, QtGui, QtWidgets
-
             _GLOBAL_QT_APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
             qtcore = types.ModuleType("qt.core")
             for module in (QtWidgets, QtGui, QtCore):
@@ -2656,6 +2726,176 @@ class FollowDialogWarningTests(unittest.TestCase):
         self.assertEqual(len(edit_tables), 1)
         self.assertIs(edit_dialog.sources_table, edit_tables[0])
         self.assertEqual(edit_dialog.sources_table.rowCount(), 2)
+
+
+class ChapterManagerDialogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        ensure_qt()
+        spec_ui = importlib.util.spec_from_file_location('rui_cmd', Path(__file__).resolve().parents[1] / 'reddit/ui.py')
+        cls.rui = importlib.util.module_from_spec(spec_ui)
+        spec_ui.loader.exec_module(cls.rui)
+
+        spec_reg = importlib.util.spec_from_file_location('rreg_cmd', Path(__file__).resolve().parents[1] / 'reddit/registry.py')
+        cls.rreg = importlib.util.module_from_spec(spec_reg)
+        spec_reg.loader.exec_module(cls.rreg)
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.temp_dir.name, 'test_series.db')
+        self.reg = self.rreg.SeriesRegistry(self.db_path)
+
+        class MockAction:
+            def __init__(self, reg):
+                self._reg = reg
+            def registry(self):
+                return self._reg
+            def chapter_count(self, f):
+                return len(self._reg.get_chapters(f['id']))
+            def update_library(self, f, changes):
+                return "Updated"
+
+        self.action = MockAction(self.reg)
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def test_dialog_population_and_approval(self):
+        s_id = 'dialog_pop_series'
+        follow = {'id': s_id, 'name': 'Dialog Pop Story', 'sources': []}
+        self.reg.save_series(follow)
+        p1 = {'id': 't3_d1', 'title': 'Ch 1', 'author': 'Author1', 'created': 100.0, 'html': '<p>1</p>'}
+        p2 = {'id': 't3_d2', 'title': 'Ch 2', 'author': 'Author2', 'created': 200.0, 'html': '<p>2</p>'}
+        self.reg.save_chapter_and_manifest(s_id, p1)
+
+        # Set custom order on p1
+        self.reg.save_custom_manifest(s_id, [{'post_id': 't3_d1', 'sequence_order': 1, 'chapter_title': 'Ch 1'}])
+        # Append p2 which will receive pending status
+        self.reg.save_chapter_and_manifest(s_id, p2)
+
+        dialog = self.rui.ChapterManagerDialog(None, follow, self.action)
+        dialog.show()
+        self.assertEqual(dialog.table.rowCount(), 2)
+
+        # Pending review banner should be visible
+        self.assertTrue(dialog.review_banner.isVisible())
+        self.assertIn('⚠️ Needs Review', dialog.table.item(1, 5).text())
+
+        # Select row 1 and approve
+        dialog.table.selectRow(1)
+        dialog.approve_selected()
+        self.assertEqual(dialog.table.item(1, 5).text(), 'Approved')
+        self.assertFalse(dialog.review_banner.isVisible())
+
+        # Save manifest
+        dialog.save_manifest(quiet=True)
+        manifest = self.reg.get_manifest(s_id)
+        self.assertEqual(manifest[1]['reconciliation_status'], 'approved')
+        self.assertFalse(self.reg.has_pending_reconciliation(s_id))
+
+    def test_inline_title_edit_and_toggle_exclusion(self):
+        s_id = 'dialog_edit_series'
+        follow = {'id': s_id, 'name': 'Dialog Edit Story', 'sources': []}
+        self.reg.save_series(follow)
+        p1 = {'id': 't3_e1', 'title': 'Original Title 1', 'author': 'Author1', 'created': 100.0, 'html': '<p>1</p>'}
+        p2 = {'id': 't3_e2', 'title': 'Original Title 2', 'author': 'Author2', 'created': 200.0, 'html': '<p>2</p>'}
+        self.reg.save_chapter_and_manifest(s_id, p1)
+        self.reg.save_chapter_and_manifest(s_id, p2)
+
+        dialog = self.rui.ChapterManagerDialog(None, follow, self.action)
+        dialog.show()
+
+        # Edit title of row 0 inline
+        dialog.table.item(0, 2).setText('Customized Narrative Title 1')
+
+        # Toggle exclusion on row 1
+        dialog.table.selectRow(1)
+        dialog.toggle_exclude_selected()
+        from qt.core import Qt
+        self.assertEqual(dialog.table.item(1, 1).checkState(), Qt.CheckState.Unchecked)
+        self.assertEqual(dialog.table.item(1, 1).text(), 'Excluded')
+
+        # Save manifest
+        dialog.save_manifest(quiet=True)
+
+        manifest = self.reg.get_manifest(s_id)
+        self.assertEqual(manifest[0]['chapter_title'], 'Customized Narrative Title 1')
+        self.assertEqual(manifest[0]['is_excluded'], 0)
+        self.assertEqual(manifest[1]['is_excluded'], 1)
+        self.assertEqual(manifest[0]['is_custom_order'], 1)
+
+    def test_drag_and_drop_and_move_reordering(self):
+        s_id = 'dialog_reorder_series'
+        follow = {'id': s_id, 'name': 'Dialog Reorder Story', 'sources': []}
+        self.reg.save_series(follow)
+        p1 = {'id': 't3_r1', 'title': 'Ch A', 'author': 'Author1', 'created': 100.0, 'html': '<p>A</p>'}
+        p2 = {'id': 't3_r2', 'title': 'Ch B', 'author': 'Author2', 'created': 200.0, 'html': '<p>B</p>'}
+        p3 = {'id': 't3_r3', 'title': 'Ch C', 'author': 'Author3', 'created': 300.0, 'html': '<p>C</p>'}
+        self.reg.save_chapters_batch(s_id, [p1, p2, p3])
+
+        dialog = self.rui.ChapterManagerDialog(None, follow, self.action)
+        dialog.show()
+
+        # Move bottom row (Ch C) up by one
+        dialog.table.selectRow(2)
+        dialog.move_selected_up()
+        # Order should be Ch A, Ch C, Ch B
+        self.assertEqual(dialog.table.item(0, 2).text(), 'Ch A')
+        self.assertEqual(dialog.table.item(1, 2).text(), 'Ch C')
+        self.assertEqual(dialog.table.item(2, 2).text(), 'Ch B')
+
+        # Move top row (Ch A) down by one
+        dialog.table.selectRow(0)
+        dialog.move_selected_down()
+        # Order should be Ch C, Ch A, Ch B
+        self.assertEqual(dialog.table.item(0, 2).text(), 'Ch C')
+        self.assertEqual(dialog.table.item(1, 2).text(), 'Ch A')
+        self.assertEqual(dialog.table.item(2, 2).text(), 'Ch B')
+
+        # Test table move_row (drag and drop simulation): move row 2 to 0
+        dialog.table.move_row(2, 0)
+        # Order should be Ch B, Ch C, Ch A
+        self.assertEqual(dialog.table.item(0, 2).text(), 'Ch B')
+        self.assertEqual(dialog.table.item(1, 2).text(), 'Ch C')
+        self.assertEqual(dialog.table.item(2, 2).text(), 'Ch A')
+
+        # Sequences must be re-indexed
+        self.assertEqual(dialog.table.item(0, 0).text(), '1')
+        self.assertEqual(dialog.table.item(1, 0).text(), '2')
+        self.assertEqual(dialog.table.item(2, 0).text(), '3')
+
+        dialog.save_manifest(quiet=True)
+        manifest = self.reg.get_manifest(s_id)
+        self.assertEqual([m['post_id'] for m in manifest], ['t3_r2', 't3_r3', 't3_r1'])
+
+    def test_manage_dialog_reconciliation_banner_and_status(self):
+        s_id = 'manage_recon_series'
+        follow = {'id': s_id, 'name': 'Manage Recon Story', 'sources': [{'kind': 'subreddit', 'subreddit': 'HFY'}]}
+        self.reg.save_series(follow)
+        p1 = {'id': 't3_m1', 'title': 'Ch 1', 'author': 'Author1', 'created': 100.0, 'html': '<p>1</p>'}
+        p2 = {'id': 't3_m2', 'title': 'Ch 2', 'author': 'Author2', 'created': 200.0, 'html': '<p>2</p>'}
+        self.reg.save_chapter_and_manifest(s_id, p1)
+        self.reg.save_custom_manifest(s_id, [{'post_id': 't3_m1', 'sequence_order': 1, 'chapter_title': 'Ch 1'}])
+        self.reg.save_chapter_and_manifest(s_id, p2)
+
+        self.action.get_follows = lambda: [follow]
+        self.action.cache_dir = lambda: self.temp_dir.name
+
+        manage_dlg = self.rui.ManageDialog(None, self.action)
+        manage_dlg.show()
+
+        # Banner should be visible
+        self.assertTrue(manage_dlg.recon_banner.isVisible())
+        self.assertIn('need review', manage_dlg.recon_label.text())
+
+        # Status cell should reflect Needs Review
+        self.assertIn('Needs Review', manage_dlg.table.item(0, 4).text())
+
+        # Clear review by approving in ChapterManagerDialog
+        self.reg.approve_all_manifest_items(s_id)
+        manage_dlg.refresh()
+        self.assertFalse(manage_dlg.recon_banner.isVisible())
+        self.assertNotIn('Needs Review', manage_dlg.table.item(0, 4).text())
 
 
 if __name__ == "__main__":

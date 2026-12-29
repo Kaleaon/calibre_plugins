@@ -35,6 +35,7 @@ def story(sid="one", parts=PRINT):
         categories=["M/M"],
         summary="A summary & more",
     )
+    s.update(id=sid, url=core.story_url(sid), tags=["Tag A", "Tag B"], categories=["M/M"], summary="A summary & more")
     return s
 
 
@@ -56,6 +57,7 @@ class InputTests(unittest.TestCase):
             core.classify("https://www.metabods.com/mbxy/site/story.php?id=a-b-1"),
             ("story", "a-b-1"),
         )
+        self.assertEqual(core.classify("https://www.metabods.com/mbxy/site/story.php?id=a-b-1"), ("story", "a-b-1"))
         self.assertEqual(core.classify("metabods.com/mbxy/site/story_print.php?id=x"), ("story", "x"))
         kind, url = core.classify("https://metabods.com/mbxy/site/archive.php?list=author&id=368")
         self.assertEqual(kind, "list")
@@ -370,6 +372,7 @@ class StoryTests(unittest.TestCase):
         one = PRINT.replace(
             '<div class="xyp_section"><h3>Part 2</h3>',
             '<div class="xyp_section"><h3 class="x">Skip</h3>',
+            '<div class="xyp_section"><h3>Part 2</h3>', '<div class="xyp_section"><h3 class="x">Skip</h3>'
         )
         s = core.parse_print_page(one.split('<div class="xyp_section"><h3 class="x">')[0] + "</body>")
         s.update(id="x", url="u", tags=[], categories=[], summary="")
@@ -413,6 +416,7 @@ class FetcherTests(unittest.TestCase):
             storykit.Fetcher(min_interval=0, opener=opener).get("https://metabods.com/x"),
             "café",
         )
+        self.assertEqual(storykit.Fetcher(min_interval=0, opener=opener).get("https://metabods.com/x"), "café")
         self.assertEqual(len(calls), 2)
         with self.assertRaises(storykit.Cancelled):
             storykit.Fetcher(min_interval=0, cancelled=lambda: True, opener=opener).get("https://metabods.com/x")

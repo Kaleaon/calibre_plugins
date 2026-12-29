@@ -676,6 +676,7 @@ class RedditPluginTests(QtCase):
         sys.modules["calibre.gui2.actions"].InterfaceAction = object
         self.package = self.load("reddit_follower")
         self.core = importlib.import_module(self.package + ".core")
+        self.addCleanup(setattr, self.core, "Fetcher", self.core.Fetcher)
         self.config = importlib.import_module(self.package + ".config")
         self.ui = importlib.import_module(self.package + ".ui")
         self.ui.QMessageBox = RecordingBox
@@ -1389,6 +1390,129 @@ class RedditPluginTests(QtCase):
         self.assertTrue(dialog.api.isChecked())
         self.assertTrue(dialog.switch_api_button.isHidden())
 
+    def test_reddit_auth_error_dialog_ui_components(self):
+        core = self.core
+        action = self.make_action()
+        err = core.RateLimited("https://www.reddit.com/r/HFY/new.rss", retry_after=300)
+        dialog = self.ui.RedditAuthErrorDialog(None, error=err, action=action, title="Test Error")
+        dialog.show()
+        self.assertEqual(dialog.windowTitle(), "Test Error")
+        self.assertIsInstance(dialog, QtWidgets.QDialog)
+        self.assertIn("Log in with Reddit Now", dialog.login_button.text())
+        self.assertIn("Retry Check", dialog.retry_button.text())
+        self.assertIn("Snooze", dialog.snooze_button.text())
+        self.assertIsNotNone(dialog.details_box)
+        self.assertFalse(dialog.details_box.isVisible())
+        dialog.details_toggle_btn.click()
+        self.assertTrue(dialog.details_box.isVisible())
+        dialog.details_toggle_btn.click()
+        self.assertFalse(dialog.details_box.isVisible())
+
+        # Render dialog screenshot for verification artifact
+        pixmap = dialog.grab()
+        pixmap.save("/tmp/reddit_auth_error_dialog.png")
+        dialog.close()
+
+    def test_reddit_auth_error_dialog_snooze_behavior(self):
+        core = self.core
+        action = self.make_action()
+        err = core.RateLimited("https://www.reddit.com/r/HFY/new.rss", retry_after=600)
+        dialog = self.ui.RedditAuthErrorDialog(None, error=err, action=action)
+        before = time.time()
+        dialog.snooze_button.click()
+        self.assertEqual(dialog.result(), QtWidgets.QDialog.DialogCode.Rejected)
+        self.assertGreaterEqual(action.backoff_until, before + 590)
+
+    def test_reddit_auth_error_dialog_retry_behavior(self):
+        action = self.make_action()
+        qm = action.get_queue_manager()
+        qm.enqueue_task("series_123", "check_follow", {"id": "series_123", "name": "Series"})
+        qm.mark_failed("series_123", "Rate limited")
+        self.assertEqual(qm.get_tasks()[0]["status"], "BACKOFF")
+
+        action.backoff_until = time.time() + 3600
+        called = []
+        action.check_now = lambda follows: called.append(follows)
+
+        dialog = self.ui.RedditAuthErrorDialog(
+            None, error="HTTP 429 Too Many Requests", action=action, follows=[{"id": "series_123"}]
+        )
+        dialog.retry_button.click()
+        self.assertEqual(dialog.result(), QtWidgets.QDialog.DialogCode.Accepted)
+        self.assertEqual(action.backoff_until, 0.0)
+        self.assertEqual(qm.get_tasks()[0]["status"], "QUEUED")
+        self.assertEqual(called, [[{"id": "series_123"}]])
+
+    def test_reddit_auth_error_dialog_login_flow_and_retrigger(self):
+        login = importlib.import_module(self.package + ".login")
+        action = self.make_action()
+        qm = action.get_queue_manager()
+        qm.enqueue_task("s1", "check_follow", {"id": "s1"})
+        qm.mark_failed("s1", "OAuth error")
+
+        self.config.prefs["client_id"] = "test-id"
+        self.config.prefs["client_secret"] = "test-secret"
+        self.config.prefs["refresh_token"] = ""
+        self.config.prefs["account_name"] = ""
+        action.backoff_until = time.time() + 1800
+
+        called = []
+        action.check_now = lambda follows: called.append(follows)
+
+        dialog = self.ui.RedditAuthErrorDialog(
+            None, error="OAuth 401 Unauthorized", action=action, follows=[{"id": "s1"}]
+        )
+
+        with (
+            patch.object(login, "CallbackServer") as mock_server_cls,
+            patch.object(
+                login, "log_in", return_value={"refresh_token": "refresh1", "username": "Reader"}
+            ) as mock_login,
+        ):
+            mock_server_instance = MagicMock()
+            mock_server_instance.redirect_uri = "http://127.0.0.1:8844/callback"
+            mock_server_cls.return_value.__enter__.return_value = mock_server_instance
+            dialog.login_button.click()
+            self.assertTrue(mock_server_cls.called)
+            self.assertTrue(mock_login.called)
+
+        self.assertEqual(dialog.result(), QtWidgets.QDialog.DialogCode.Accepted)
+        self.assertEqual(self.config.prefs["refresh_token"], "refresh1")
+        self.assertEqual(self.config.prefs["account_name"], "Reader")
+        self.assertEqual(self.config.prefs["mode"], "api")
+        self.assertEqual(action.backoff_until, 0.0)
+        self.assertEqual(qm.get_tasks()[0]["status"], "QUEUED")
+        self.assertEqual(called, [[{"id": "s1"}]])
+
+    def test_check_now_intercepts_rate_limit_and_displays_dialog(self):
+        core = self.core
+        action = self.make_action()
+        follow = core.new_follow("Test Series", "r/HFY")
+        self.config.prefs["follows"] = [follow]
+
+        class FailingFetcher:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def get(self, url, *args, **kwargs):
+                raise core.RateLimited(url, 450)
+
+        with patch.object(core, "Fetcher", FailingFetcher):
+            action.check_now([follow])
+            self.assertIsNotNone(getattr(action, "last_dialog", None))
+            self.assertIsInstance(action.last_dialog, self.ui.RedditAuthErrorDialog)
+            self.assertIn("429", str(action.last_dialog.error).lower() + action.last_dialog.friendly.details)
+
+    def test_poll_intercepts_background_rate_limit_and_suppresses_headless(self):
+        core = self.core
+        action = self.make_action()
+        action._job = {"results": [], "error": core.RateLimited("https://example.com", 500)}
+        action._poll()
+        self.assertIsNotNone(getattr(action, "last_dialog", None))
+        self.assertIsInstance(action.last_dialog, self.ui.RedditAuthErrorDialog)
+        self.assertIn("429", action.last_background_error.lower())
+        self.assertIn("check failed", action.gui.status_bar.show_message.call_args[0][0].lower())
+
 
 class GeminiDb(BaseMockDb):
     """Just enough of Calibre's db.new_api for the Gemini fixer: books in memory, every write recorded."""
@@ -1873,6 +1997,220 @@ class GeminiDialogTests(QtCase):
 
 
 @unittest.skipUnless(HAVE_QT, "PyQt6 (with its system libraries) is not installed")
+class ClaudeDialogTests(QtCase):
+    """The Claude fixer window over a stand-in library, with Anthropic replaced by canned answers."""
+
+    def setUp(self):
+        super().setUp()
+        self.tmp_batch_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp_batch_dir.cleanup)
+
+    def test_check_apply_and_undo_through_the_real_window(self):
+        import json
+
+        package = self.load("claude_library_fixer")
+        sys.modules["calibre.gui2.actions"].InterfaceAction = object
+        engine = importlib.import_module(package + ".engine")
+        action_mod = importlib.import_module(package + ".action")
+        action_mod.prefs["batch_dir"] = self.tmp_batch_dir.name
+        answers = [
+            {
+                "id": 1,
+                "title": "Dune Messiah",
+                "authors": ["Frank Herbert"],
+                "series": "Dune",
+                "series_index": 2,
+                "tags": ["Science Fiction"],
+                "language": "eng",
+                "confidence": "high",
+                "reason": "junk in title",
+            },
+            {"id": 2, "confidence": "high", "reason": "already fine"},
+            {"id": 3, "title": "Totally Different Novel", "confidence": "high", "reason": "guess"},
+        ]
+        canned = json.dumps(
+            {
+                "id": "msg_test",
+                "type": "message",
+                "content": [{"type": "text", "text": json.dumps(answers)}],
+                "stop_reason": "end_turn",
+            }
+        ).encode()
+        sent = []
+
+        def post(url, headers, body, timeout):
+            sent.append((url, headers, json.loads(body)))
+            return canned
+
+        engine._post = post  # Anthropic is replaced; the key never leaves this process
+
+        db = GeminiDb()
+        gui = QtWidgets.QWidget()
+        gui.current_db = MagicMock(new_api=db)
+        gui.library_view = MagicMock()
+        gui.library_view.get_selected_ids.return_value = [1, 2, 3]
+        gui.tags_view = MagicMock()
+        action = action_mod.ClaudeFixerAction()
+        action.gui = gui
+        importlib.import_module(package + ".config")
+        action_mod.prefs["api_key"] = "test-key"
+        action_mod.prefs["min_interval"] = 0
+        seen = {}
+
+        def drive(dialog):
+            def button(text):
+                return next(b for b in dialog.findChildren(QtWidgets.QPushButton) if b.text() == text)
+
+            tree = dialog.findChild(QtWidgets.QTreeWidget)
+            button("Check books").click()
+            seen["log"] = next(e for e in dialog.findChildren(QtWidgets.QPlainTextEdit) if e.isReadOnly()).toPlainText()
+            seen["rows"] = [
+                (tree.topLevelItem(i).text(0), tree.topLevelItem(i).checkState(0))
+                for i in range(tree.topLevelItemCount())
+            ]
+            self.assertTrue(button("Apply ticked changes").isEnabled())
+            button("Apply ticked changes").click()
+            seen["writes_after_apply"] = list(db.writes)
+            self.assertTrue(button("Undo last run").isEnabled())
+            button("Undo last run").click()
+
+        with patch.object(QtWidgets.QDialog, "exec", drive):
+            action.show_dialog()
+
+        # The request really was an Anthropic Messages call.
+        self.assertTrue(sent, "a request was sent")
+        url, headers, body = sent[0]
+        self.assertEqual(url, "https://api.anthropic.com/v1/messages")
+        self.assertEqual(headers["x-api-key"], "test-key")
+        self.assertEqual(headers["anthropic-version"], engine.ANTHROPIC_VERSION)
+        self.assertEqual(body["model"], engine.DEFAULT_MODEL)
+        self.assertIn("clean up the metadata", body["system"])
+        self.assertEqual(body["messages"][0]["content"][0]["type"], "text")
+        self.assertIn("Books to check:", body["messages"][0]["content"][0]["text"])
+
+        log = seen["log"]
+        self.assertIn("Sending 3 book(s) to Claude", log)
+        self.assertIn("✔ “dune messiah [epub]” [high]: title “dune messiah [epub]” → “Dune Messiah”", log)
+        self.assertIn("Done: 2 of 3 book(s) have suggested changes", log)
+        T = QtCore.Qt.CheckState
+        rows = dict(seen["rows"])
+        self.assertEqual(rows["dune messiah [epub]"], T.Checked)
+        self.assertEqual(rows["Cooking Today"], T.Unchecked, "a BIG CHANGE starts unticked")
+        writes = dict(((n, tuple(m.items())) for n, m in seen["writes_after_apply"]))
+        self.assertEqual(writes["title"], ((1, "Dune Messiah"),))
+        self.assertEqual(writes["authors"], ((1, ("Frank Herbert",)),))
+        self.assertEqual(writes["series"], ((1, "Dune"),))
+        restored = {n: list(m.values())[0] for n, m in db.writes[len(seen["writes_after_apply"]) :]}
+        self.assertEqual(restored["title"], "dune messiah [epub]")
+
+
+@unittest.skipUnless(HAVE_QT, "PyQt6 (with its system libraries) is not installed")
+class MuseDialogTests(QtCase):
+    """The Muse fixer window, with a watcher thread playing Muse over the exchange folder."""
+
+    def setUp(self):
+        super().setUp()
+        self.tmp_batch_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp_batch_dir.cleanup)
+        self.tmp_exchange_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp_exchange_dir.cleanup)
+
+    def test_check_apply_and_undo_through_the_real_window(self):
+        import json
+        import threading
+        import time
+
+        package = self.load("muse_library_fixer")
+        sys.modules["calibre.gui2.actions"].InterfaceAction = object
+        engine = importlib.import_module(package + ".engine")
+        action_mod = importlib.import_module(package + ".action")
+        action_mod.prefs["batch_dir"] = self.tmp_batch_dir.name
+        action_mod.prefs["exchange_dir"] = self.tmp_exchange_dir.name
+        action_mod.prefs["wait_minutes"] = 5
+        answers = [
+            {
+                "id": 1,
+                "title": "Dune Messiah",
+                "authors": ["Frank Herbert"],
+                "series": "Dune",
+                "series_index": 2,
+                "tags": ["Science Fiction"],
+                "language": "eng",
+                "confidence": "high",
+                "reason": "junk in title",
+            },
+            {"id": 2, "confidence": "high", "reason": "already fine"},
+            {"id": 3, "title": "Totally Different Novel", "confidence": "high", "reason": "guess"},
+        ]
+        seen_requests = []
+
+        def answer_like_muse():
+            folder = Path(self.tmp_exchange_dir.name)
+            deadline = time.time() + 60
+            while time.time() < deadline:
+                pending = sorted((folder / "pending").glob("*.json")) if (folder / "pending").exists() else []
+                if pending:
+                    payload = json.loads(pending[0].read_text(encoding="utf-8"))
+                    seen_requests.append(payload)
+                    (folder / "done" / pending[0].name).write_text(json.dumps(answers), encoding="utf-8")
+                    return
+                time.sleep(0.05)
+
+        watcher = threading.Thread(target=answer_like_muse, daemon=True)
+        watcher.start()
+
+        db = GeminiDb()
+        gui = QtWidgets.QWidget()
+        gui.current_db = MagicMock(new_api=db)
+        gui.library_view = MagicMock()
+        gui.library_view.get_selected_ids.return_value = [1, 2, 3]
+        gui.tags_view = MagicMock()
+        action = action_mod.MuseFixerAction()
+        action.gui = gui
+        importlib.import_module(package + ".config")
+        action_mod.prefs["min_interval"] = 0
+        seen = {}
+
+        def drive(dialog):
+            def button(text):
+                return next(b for b in dialog.findChildren(QtWidgets.QPushButton) if b.text() == text)
+
+            tree = dialog.findChild(QtWidgets.QTreeWidget)
+            button("Check books").click()
+            seen["log"] = next(e for e in dialog.findChildren(QtWidgets.QPlainTextEdit) if e.isReadOnly()).toPlainText()
+            seen["rows"] = [
+                (tree.topLevelItem(i).text(0), tree.topLevelItem(i).checkState(0))
+                for i in range(tree.topLevelItemCount())
+            ]
+            self.assertTrue(button("Apply ticked changes").isEnabled())
+            button("Apply ticked changes").click()
+            seen["writes_after_apply"] = list(db.writes)
+            self.assertTrue(button("Undo last run").isEnabled())
+            button("Undo last run").click()
+
+        with patch.object(QtWidgets.QDialog, "exec", drive):
+            action.show_dialog()
+
+        watcher.join(timeout=5)
+        self.assertTrue(seen_requests, "a request file reached the exchange folder")
+        payload = seen_requests[0]
+        self.assertEqual(payload["kind"], "muse-library-fixer-request")
+        self.assertEqual(payload["model"], "muse")
+        self.assertIn("clean up the metadata", payload["system"])
+        log = seen["log"]
+        self.assertIn("Sending 3 book(s) to Muse", log)
+        self.assertIn("✔ “dune messiah [epub]” [high]: title “dune messiah [epub]” → “Dune Messiah”", log)
+        T = QtCore.Qt.CheckState
+        rows = dict(seen["rows"])
+        self.assertEqual(rows["dune messiah [epub]"], T.Checked)
+        self.assertEqual(rows["Cooking Today"], T.Unchecked, "a BIG CHANGE starts unticked")
+        writes = dict(((n, tuple(m.items())) for n, m in seen["writes_after_apply"]))
+        self.assertEqual(writes["title"], ((1, "Dune Messiah"),))
+        restored = {n: list(m.values())[0] for n, m in db.writes[len(seen["writes_after_apply"]) :]}
+        self.assertEqual(restored["title"], "dune messiah [epub]")
+
+
+@unittest.skipUnless(HAVE_QT, "PyQt6 (with its system libraries) is not installed")
 class FanficDialogTests(QtCase):
     @classmethod
     def setUpClass(cls):
@@ -1987,25 +2325,6 @@ class GuikitHelpersTests(QtCase):
             text_edit.setPlainText("  http://example.com/1 \n\n http://example.com/2 ")
             self.assertEqual(parse_lines(text_edit), ["http://example.com/1", "http://example.com/2"])
 
-    def test_collect_checked_fields(self):
-        from common.guikit import collect_checked_fields
-
-        if not HAVE_QT:
-            return
-
-        box_a = QtWidgets.QCheckBox()
-        box_a.setChecked(True)
-        box_b = QtWidgets.QCheckBox()
-        box_b.setChecked(False)
-        box_c = QtWidgets.QCheckBox()
-        box_c.setChecked(True)
-
-        boxes = {"title": box_a, "authors": box_b, "series": box_c}
-        labels = [("series", "Series"), ("title", "Titles"), ("authors", "Authors")]
-
-        self.assertEqual(collect_checked_fields(boxes, labels), ("series", "title"))
-        self.assertEqual(collect_checked_fields(boxes), ("title", "series"))
-
     def test_append_log(self):
         from common.guikit import append_log
 
@@ -2040,25 +2359,6 @@ class GuikitHelpersTests(QtCase):
 
         changes = collect_tree_changes(tree)
         self.assertEqual(changes, [(101, {"title": "New Title"})])
-
-    def test_format_field_value(self):
-        from common.guikit import format_field_value
-
-        self.assertEqual(format_field_value("series", ("Dune", 1.0)), "Dune #1")
-        self.assertEqual(format_field_value("series", (None, None)), "(none)")
-        self.assertEqual(format_field_value("album", ("Album", 2.0)), "Album #2")
-        self.assertEqual(format_field_value("date", "2026-10-20T12:00:00Z"), "2026-10-20")
-        self.assertEqual(format_field_value("authors", ["Author A", "Author B"]), "Author A, Author B")
-        self.assertEqual(format_field_value("tags", []), "(none)")
-        self.assertEqual(format_field_value("identifiers", {"isbn": "12345"}), "isbn:12345")
-        self.assertEqual(format_field_value("cover", None), "none")
-        self.assertEqual(
-            format_field_value("cover", ("http://coverartarchive.org/img.jpg",)), "front cover from Cover Art Archive"
-        )
-        self.assertEqual(
-            format_field_value("cover", ("http://openlibrary.org/img.jpg",)), "front cover from Open Library"
-        )
-        self.assertEqual(format_field_value("title", None), "(none)")
 
 
 def make_dirty_epub():

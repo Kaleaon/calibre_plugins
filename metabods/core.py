@@ -289,6 +289,7 @@ def parse_print_page(page, chapter_range=None):
         "copyright": copyright_holder,
         "sections": sections,
     }
+    return {"title": title, "author": author, "copyright": copyright_holder, "sections": sections}
 
 
 def fetch_story(fetcher, story_id, chapter_range=None):
